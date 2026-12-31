@@ -10,6 +10,8 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceError;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -20,6 +22,7 @@ public class MainActivity extends Activity {
     private WebView webView;
     private EditText address;
     private ProgressBar progress;
+    private boolean cacheMissRetryUsed = false;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -58,12 +61,39 @@ public class MainActivity extends Activity {
         s.setSupportZoom(true);
         s.setBuiltInZoomControls(true);
         s.setDisplayZoomControls(false);
+        // Avoid stale WebView cache entries causing ERR_CACHE_MISS.
+        s.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        webView.clearCache(true);
         s.setUserAgentString("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
         webView.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                String url = request.getUrl().toString();
+                if (url.startsWith("https://")) return false;
+                Toast.makeText(MainActivity.this, "يسمح بروابط HTTPS فقط", Toast.LENGTH_SHORT).show();
+                return true;
+            }
+
             @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 if (url != null && url.startsWith("https://")) return false;
                 Toast.makeText(MainActivity.this, "يسمح بروابط HTTPS فقط", Toast.LENGTH_SHORT).show();
                 return true;
+            }
+
+            @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                if (request.isForMainFrame() && error.getErrorCode() == WebViewClient.ERROR_CACHE_MISS && !cacheMissRetryUsed) {
+                    cacheMissRetryUsed = true;
+                    view.clearCache(true);
+                    view.loadUrl(request.getUrl().toString());
+                    return;
+                }
+                if (request.isForMainFrame()) {
+                    Toast.makeText(MainActivity.this, "تعذر الاتصال بالموقع. اضغط فتح لإعادة المحاولة.", Toast.LENGTH_LONG).show();
+                }
+            }
+
+            @Override public void onPageFinished(WebView view, String url) {
+                cacheMissRetryUsed = false;
+                address.setText(url);
             }
         });
         webView.setWebChromeClient(new WebChromeClient() {
@@ -76,7 +106,15 @@ public class MainActivity extends Activity {
         setContentView(root);
 
         open.setOnClickListener(v -> loadAddress());
-        refresh.setOnClickListener(v -> webView.reload());
+        refresh.setOnClickListener(v -> {
+            String current = webView.getUrl();
+            if (current != null && current.startsWith("https://")) {
+                cacheMissRetryUsed = false;
+                webView.loadUrl(current);
+            } else {
+                loadAddress();
+            }
+        });
         address.setOnEditorActionListener((v, action, event) -> {
             if (action == EditorInfo.IME_ACTION_GO) { loadAddress(); return true; }
             return false;
@@ -89,6 +127,7 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "أدخل رابطًا يبدأ بـ https://", Toast.LENGTH_SHORT).show();
             return;
         }
+        cacheMissRetryUsed = false;
         webView.loadUrl(url);
     }
 
