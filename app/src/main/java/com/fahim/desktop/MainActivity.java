@@ -61,7 +61,6 @@ public class MainActivity extends Activity {
         s.setSupportZoom(true);
         s.setBuiltInZoomControls(true);
         s.setDisplayZoomControls(false);
-        // Avoid stale WebView cache entries causing ERR_CACHE_MISS.
         s.setCacheMode(WebSettings.LOAD_NO_CACHE);
         webView.clearCache(true);
         s.setUserAgentString("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
@@ -80,7 +79,8 @@ public class MainActivity extends Activity {
             }
 
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                if (request.isForMainFrame() && error.getErrorCode() == WebViewClient.ERROR_CACHE_MISS && !cacheMissRetryUsed) {
+                String description = error.getDescription() == null ? "" : error.getDescription().toString();
+                if (request.isForMainFrame() && description.contains("ERR_CACHE_MISS") && !cacheMissRetryUsed) {
                     cacheMissRetryUsed = true;
                     view.clearCache(true);
                     view.loadUrl(request.getUrl().toString());
